@@ -64,7 +64,7 @@ const OUTDATED_TAG: List.Item.Accessory = {
 function occurrenceTag({ train, error }: FollowedOccurrence): List.Item.Accessory {
   if (train) return statusTag(train);
   if (isOutdatedJourney(error)) return OUTDATED_TAG;
-  if (error) return { tag: { value: "Error", color: Color.Red }, tooltip: String((error as Error).message ?? error) };
+  if (error) return { tag: { value: "Error", color: Color.Red }, tooltip: error.message };
   return { tag: { value: "Not running", color: Color.SecondaryText } };
 }
 

@@ -5,8 +5,10 @@ import { isInvalidKey } from "./errors.ts";
 export type Section = SimplifiedJourney["sections"][number];
 export type Train = { journey: SimplifiedJourney; cancelled: boolean };
 export type TrainStatus = { kind: "cancelled" | "delayed" | "onTime" | "scheduled"; delayMinutes: number };
+// A plain object, not an Error: useCachedPromise stores data as JSON, which drops Error.message
+export type OccurrenceError = { message: string; status?: number; id?: string };
 // train undefined = not running that day, or the lookup failed with `error`
-export type FollowedOccurrence = { followed: FollowedTrain; day: Date; train?: Train; error?: unknown };
+export type FollowedOccurrence = { followed: FollowedTrain; day: Date; train?: Train; error?: OccurrenceError };
 
 const HOUR = 3600_000;
 
@@ -160,7 +162,8 @@ export async function followedOccurrences(
   const occurrences = results.map((result, i): FollowedOccurrence => {
     if (result.status === "fulfilled") return result.value;
     if (isInvalidKey(result.reason)) throw result.reason;
-    return { followed: followed[i], day: now, error: result.reason };
+    const { message, status, id } = (result.reason ?? {}) as Partial<OccurrenceError>;
+    return { followed: followed[i], day: now, error: { message: message ?? String(result.reason), status, id } };
   });
   return occurrences.sort((a, b) => occurrenceDeparture(a).getTime() - occurrenceDeparture(b).getTime());
 }
