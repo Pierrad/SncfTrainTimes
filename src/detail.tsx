@@ -1,9 +1,10 @@
 import React from "react";
 import { Action, ActionPanel, Color, List, Toast, getPreferenceValues, showToast } from "@raycast/api";
-import { simplifiedJourneys, SimplifiedJourney } from "sncf-api-wrapper";
+import { checkApiKey, simplifiedJourneys, SimplifiedJourney } from "sncf-api-wrapper";
 import { Journey, Preferences } from "./types";
 import { useEffect, useState } from "react";
 import { dateToReadableDate } from "./utils/datetime";
+import PreferencesView from "./preferences";
 
 type DetailProps = {
   journey: Journey;
@@ -14,6 +15,8 @@ export default function Detail(props: DetailProps) {
   const [journeys, setJourneys] = useState<SimplifiedJourney[]>([]);
   const [loading, setLoading] = useState(true);
   const [isShowingDetail, setIsShowingDetail] = useState(false);
+  const [invalidApiKey, setInvalidApiKey] = useState(false);
+  const [outdatedJourney, setOutdatedJourney] = useState(false);
 
   const preferences = getPreferenceValues<Preferences>();
 
@@ -32,14 +35,40 @@ export default function Detail(props: DetailProps) {
         setJourneys(response);
         setLoading(false);
       })
-      .catch((e) => {
+      .catch(async (e) => {
         console.log(e);
+        setLoading(false);
+        // The wrapper hides the HTTP status, so check the key to tell an auth error apart
+        if (!(await checkApiKey(preferences.sncfApiKey))) {
+          setInvalidApiKey(true);
+          return;
+        }
+        // SNCF changed its station ids on 2026-11-24: the old "stop_area:SNCF:" ids now return unknown_object
+        if ([journey.departure.code, journey.arrival.code].some((code) => code.startsWith("stop_area:SNCF:"))) {
+          setOutdatedJourney(true);
+          return;
+        }
         showToast({
           title: "Error while searching for journeys",
           style: Toast.Style.Failure,
         });
       });
   }, [journey]);
+
+  if (invalidApiKey) {
+    return <PreferencesView />;
+  }
+
+  if (outdatedJourney) {
+    return (
+      <List>
+        <List.EmptyView
+          title="Outdated journey"
+          description="SNCF changed its station IDs on 24/11/2026. Delete this journey and add it again."
+        />
+      </List>
+    );
+  }
 
   if (!journey) {
     return (
