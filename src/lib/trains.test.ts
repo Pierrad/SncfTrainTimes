@@ -15,6 +15,8 @@ import {
   type Train,
 } from "./trains.ts";
 import { isInvalidKey, isNoSolution, isOutdatedJourney } from "./errors.ts";
+import { routeMarkdown, routeSvg } from "./route.ts";
+import type { Section } from "./trains.ts";
 
 type SectionSpec = { clock?: string; realClock?: string; realtime?: boolean; number?: string };
 
@@ -167,4 +169,124 @@ test("error predicates", () => {
   assert.ok(isNoSolution({ status: 200, id: "no_solution" }));
   assert.ok(!isInvalidKey(new Error("x")));
   assert.ok(!isInvalidKey(undefined));
+});
+
+type StopSpec = [name: string, clock: string, realClock?: string];
+
+function sectionWith(stops: StopSpec[], color = "BF005F"): Section {
+  return {
+    train: { color, number: "17637", code: "K6" },
+    stops: stops.map(([name, clock, realClock]) => ({
+      name,
+      baseDepartureTime: at(clock),
+      departureTime: at(realClock ?? clock),
+      baseArrivalTime: at(clock),
+      arrivalTime: at(realClock ?? clock),
+    })),
+  } as unknown as Section;
+}
+
+const routeNow = at("17:30");
+
+test("routeSvg lists every stop of every section and marks the change", () => {
+  const svg = routeSvg(
+    [
+      sectionWith([
+        ["Lyon Part Dieu", "17:12"],
+        ["Bourgoin", "17:40"],
+      ]),
+      sectionWith(
+        [
+          ["Bourgoin", "17:55"],
+          ["Grenoble", "18:35"],
+        ],
+        "0088CE",
+      ),
+    ],
+    routeNow,
+    "dark",
+  );
+  for (const name of ["Lyon Part Dieu", "Bourgoin", "Grenoble"]) assert.ok(svg.includes(name), name);
+  assert.ok(svg.includes("Change"));
+  assert.ok(svg.includes("#0088CE"));
+});
+
+test("routeSvg uses the line color", () =>
+  assert.match(
+    routeSvg(
+      [
+        sectionWith([
+          ["A", "17:12"],
+          ["B", "17:40"],
+        ]),
+      ],
+      routeNow,
+      "dark",
+    ),
+    /#BF005F/,
+  ));
+
+test("routeSvg falls back to grey without a line color", () => {
+  const section = { ...sectionWith([["A", "17:12"]]), train: null } as unknown as Section;
+  assert.match(routeSvg([section], routeNow, "dark"), /#8E8E93/);
+});
+
+test("routeSvg strikes the scheduled time when delayed", () => {
+  const svg = routeSvg([sectionWith([["A", "17:12", "17:20"]])], routeNow, "dark");
+  assert.ok(svg.includes("17:12"));
+  assert.ok(svg.includes("17:20"));
+  assert.match(svg, /<line /);
+  assert.ok(!svg.includes("text-decoration"));
+});
+
+test("routeSvg does not strike an on-time stop", () =>
+  assert.doesNotMatch(routeSvg([sectionWith([["A", "17:12"]])], routeNow, "dark"), /<line /));
+
+test("routeSvg puts the train on the last stop already departed", () => {
+  const svg = routeSvg(
+    [
+      sectionWith([
+        ["A", "17:12"],
+        ["B", "17:25"],
+        ["C", "17:40"],
+      ]),
+    ],
+    routeNow,
+    "dark",
+  );
+  const rowOf = (text: string) => svg.slice(0, svg.indexOf(text)).split("<g ").length;
+  assert.equal(rowOf("🚆"), rowOf(">B<"));
+});
+
+test("routeSvg puts the train on the first stop before departure", () => {
+  const svg = routeSvg(
+    [
+      sectionWith([
+        ["A", "17:42"],
+        ["B", "17:55"],
+      ]),
+    ],
+    routeNow,
+    "dark",
+  );
+  const rowOf = (text: string) => svg.slice(0, svg.indexOf(text)).split("<g ").length;
+  assert.equal(rowOf("🚆"), rowOf(">A<"));
+});
+
+test("routeSvg escapes station names", () =>
+  assert.match(
+    routeSvg([sectionWith([["Gare A & B <Sud> l'Isle", "17:12"]])], routeNow, "dark"),
+    /Gare A &amp; B &lt;Sud&gt; l&apos;Isle/,
+  ));
+
+test("routeSvg text color follows the appearance", () => {
+  const section = sectionWith([["A", "17:12"]]);
+  assert.notEqual(routeSvg([section], routeNow, "dark"), routeSvg([section], routeNow, "light"));
+});
+
+test("routeMarkdown wraps a base64 svg image", () => {
+  const md = routeMarkdown([sectionWith([["A", "17:12"]])], routeNow, "dark");
+  assert.match(md, /^!\[Route\]\(data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+\)$/);
+  const svg = Buffer.from(md.slice(md.indexOf(",") + 1, -1), "base64").toString();
+  assert.ok(svg.startsWith("<svg"));
 });
