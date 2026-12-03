@@ -4,10 +4,6 @@ export interface Preferences {
 
 export const STORAGE_JOURNEYS_KEY = "journeys";
 
-export interface Storage {
-  journeys: Journey[];
-}
-
 export type Journey = {
   departure: StopPoint;
   arrival: StopPoint;
