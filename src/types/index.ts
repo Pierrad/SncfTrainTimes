@@ -24,3 +24,8 @@ export type DefaultSNCFApiResponse = {
   links?: unknown[];
   message?: string;
 };
+
+export const STORAGE_FOLLOWED_KEY = "followedTrains";
+
+// A followed train is a journey plus its scheduled departure time ("HH:mm")
+export type FollowedTrain = Journey & { departureTime: string };
