@@ -9,6 +9,7 @@ import {
   formatRelative,
   formatTime,
   mergeCancelled,
+  nextOccurrence,
   requestDate,
   statusLabel,
   trainStatus,
@@ -18,15 +19,22 @@ import { isInvalidKey, isNoSolution, isOutdatedJourney } from "./errors.ts";
 import { routeMarkdown, routeSvg } from "./route.ts";
 import type { Section } from "./trains.ts";
 
-type SectionSpec = { clock?: string; realClock?: string; realtime?: boolean; number?: string };
+type SectionSpec = {
+  clock?: string;
+  realClock?: string;
+  realtime?: boolean;
+  number?: string;
+  day?: string;
+  noService?: boolean;
+};
 
 function at(clock: string, day = "2026-12-03"): Date {
   return new Date(`${day}T${clock}:00`);
 }
 
-function section({ clock = "17:12", realClock, realtime = true, number = "17637" }: SectionSpec) {
-  const base = at(clock);
-  const real = realClock ? at(realClock) : base;
+function section({ clock = "17:12", realClock, realtime = true, number = "17637", day, noService }: SectionSpec) {
+  const base = at(clock, day);
+  const real = realClock ? at(realClock, day) : base;
   return {
     baseDepartureTime: base,
     departureTime: real,
@@ -37,6 +45,7 @@ function section({ clock = "17:12", realClock, realtime = true, number = "17637"
     arrivalDelayMinutes: 0,
     stops: [],
     co2Grams: null,
+    disruptions: noService ? [{ severity: { effect: "NO_SERVICE" } }] : null,
   };
 }
 
@@ -105,6 +114,11 @@ test("requestDate: a past hour means tomorrow", () => {
   assert.equal(requestDate("now", now), now);
 });
 
+test("requestDate: the current hour means from now, today", () => {
+  const now = new Date("2026-12-03T17:05:00");
+  assert.equal(requestDate("17:00", now).toString(), now.toString());
+});
+
 test("apiDatetime", () => assert.equal(apiDatetime(new Date("2026-12-03T17:12:00")), "20261203T171200"));
 
 test("HOUR_OPTIONS", () => {
@@ -122,11 +136,11 @@ test("departureClock uses the first section of a journey with a transfer", () =>
 test("departureClock uses the scheduled time of a delayed train", () =>
   assert.equal(departureClock(journey({ clock: "17:12", realClock: "17:20" })), "17:12"));
 
-test("mergeCancelled marks base-only trains inside the realtime window", () => {
+test("mergeCancelled marks base-only trains reported as NO_SERVICE", () => {
   const realtime = [journey({ clock: "17:12", number: "1" }), journey({ clock: "18:12", number: "3" })];
   const base = [
     journey({ clock: "17:12", number: "1", realtime: false }),
-    journey({ clock: "17:42", number: "2", realtime: false }),
+    journey({ clock: "17:42", number: "2", realtime: false, noService: true }),
     journey({ clock: "18:12", number: "3", realtime: false }),
     journey({ clock: "18:42", number: "4", realtime: false }),
   ];
@@ -140,6 +154,33 @@ test("mergeCancelled marks base-only trains inside the realtime window", () => {
     ],
   );
   assert.equal(merged[0].journey, realtime[0]);
+});
+
+test("mergeCancelled does not cancel a train delayed out of the realtime window", () => {
+  // realtime is cut by real departure: the 17:12 left at 18:47, after the last train returned
+  const realtime = [
+    journey({ clock: "17:42", number: "2" }),
+    journey({ clock: "18:12", number: "3" }),
+    journey({ clock: "18:42", number: "4" }),
+  ];
+  const base = [
+    journey({ clock: "17:12", number: "1", realtime: false }),
+    journey({ clock: "17:42", number: "2", realtime: false }),
+    journey({ clock: "18:12", number: "3", realtime: false }),
+  ];
+  assert.ok(mergeCancelled(realtime, base).every((t) => !t.cancelled));
+});
+
+test("mergeCancelled: tomorrow's run of a train does not hide today's cancellation", () => {
+  const realtime = [journey({ clock: "17:12", number: "1", day: "2026-12-04" })];
+  const base = [
+    journey({ clock: "17:12", number: "1", realtime: false, noService: true }),
+    journey({ clock: "17:12", number: "1", realtime: false, day: "2026-12-04" }),
+  ];
+  assert.deepEqual(
+    mergeCancelled(realtime, base).map((t) => t.cancelled),
+    [true, false],
+  );
 });
 
 test("mergeCancelled keeps a delayed realtime train matched by its scheduled time", () => {
@@ -289,4 +330,62 @@ test("routeMarkdown wraps a base64 svg image", () => {
   assert.match(md, /^!\[Route\]\(data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+\)$/);
   const svg = Buffer.from(md.slice(md.indexOf(",") + 1, -1), "base64").toString();
   assert.ok(svg.startsWith("<svg"));
+});
+
+const followed = {
+  departure: { name: "Lyon Part Dieu", code: "a" },
+  arrival: { name: "Grenoble", code: "b" },
+  departureTime: "17:12",
+};
+
+// Fake search: returns the given trains whose scheduled departure is at or after `from`
+function searchOver(trains: Train[]) {
+  const asked: string[] = [];
+  const search = async (from: Date) => {
+    asked.push(from.toString());
+    return trains.filter((t) => t.journey.sections[0].baseDepartureTime >= from);
+  };
+  return { search, asked };
+}
+
+test("nextOccurrence: a delayed train still to leave is today's", async () => {
+  const { search } = searchOver([train({ clock: "17:12", realClock: "18:47" })]);
+  const o = await nextOccurrence(followed, at("17:30"), search);
+  assert.equal(o.day.getDate(), 3);
+  assert.equal(trainStatus(o.train!).kind, "delayed");
+});
+
+test("nextOccurrence: a train already gone rolls over to tomorrow", async () => {
+  const { search } = searchOver([train({ clock: "17:12" }), train({ clock: "17:12", day: "2026-12-04" })]);
+  const o = await nextOccurrence(followed, at("17:30"), search);
+  assert.equal(o.day.getDate(), 4);
+  assert.equal(o.train!.journey.sections[0].baseDepartureTime.getDate(), 4);
+});
+
+test("nextOccurrence: today's run missing does not pick tomorrow's run for today", async () => {
+  const { search } = searchOver([train({ clock: "17:12", day: "2026-12-04" })]);
+  const o = await nextOccurrence(followed, at("17:30"), search);
+  assert.equal(o.day.getDate(), 4);
+  assert.equal(o.train!.journey.sections[0].baseDepartureTime.getDate(), 4);
+});
+
+test("nextOccurrence: a cancelled train today is reported today", async () => {
+  const { search } = searchOver([train({ clock: "17:12" }, true)]);
+  const o = await nextOccurrence(followed, at("17:30"), search);
+  assert.equal(o.day.getDate(), 3);
+  assert.equal(o.train!.cancelled, true);
+});
+
+test("nextOccurrence: no train at that time today means not running today", async () => {
+  const { search } = searchOver([train({ clock: "17:42" })]);
+  const o = await nextOccurrence(followed, at("10:00"), search);
+  assert.equal(o.day.getDate(), 3);
+  assert.equal(o.train, undefined);
+});
+
+test("nextOccurrence: more than 2h past its time, today is not looked up", async () => {
+  const { search, asked } = searchOver([train({ clock: "17:12", day: "2026-12-04" })]);
+  const o = await nextOccurrence(followed, at("23:50"), search);
+  assert.deepEqual(asked, [at("17:12", "2026-12-04").toString()]);
+  assert.equal(o.day.getDate(), 4);
 });

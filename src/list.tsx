@@ -15,15 +15,17 @@ import { useState } from "react";
 import Add from "./add";
 import { ApiErrorView, onApiError } from "./components/api-error";
 import Detail, { STATUS_COLOR } from "./detail";
-import { FollowedOccurrence, fetchFollowedOccurrences, fetchNextDeparture, occurrenceDeparture } from "./lib/api";
+import { fetchFollowedOccurrences, fetchNextDeparture } from "./lib/api";
 import { isInvalidKey, isOutdatedJourney } from "./lib/errors";
 import { addJourney, deleteJourney, getFollowedTrains, getJourneys, unfollowTrain } from "./lib/storage";
 import {
+  FollowedOccurrence,
   Train,
   baseDeparture,
   firstSection,
   formatRelative,
   formatTime,
+  occurrenceDeparture,
   sameJourney,
   statusLabel,
   trainStatus,
@@ -37,7 +39,8 @@ const journeyTitle = (journey: Journey) => `${journey.departure.name} → ${jour
 const sameTrain = (a: FollowedTrain, b: FollowedTrain) => sameJourney(a, b) && a.departureTime === b.departureTime;
 
 // One failing journey (outdated ids, network) must not hide the others; only an invalid key stops everything
-async function fetchNextDepartures(apiKey: string, journeys: Journey[], now: Date) {
+async function fetchNextDepartures(apiKey: string, journeys: Journey[]) {
+  const now = new Date();
   const results = await Promise.allSettled(journeys.map((journey) => fetchNextDeparture(apiKey, journey, now)));
   const next: Record<string, NextDeparture> = {};
   results.forEach((result, i) => {
@@ -55,6 +58,7 @@ function statusTag(train: Train): List.Item.Accessory {
 
 export default function ListJourneys() {
   const { sncfApiKey } = getPreferenceValues<Preferences>();
+  // Display clock only: fetchers take their own time, so the cache key stays stable between launches
   const [now, setNow] = useState(() => new Date());
 
   const {
@@ -73,17 +77,23 @@ export default function ListJourneys() {
     data: occurrences = [],
     isLoading: followedLoading,
     error: followedError,
-  } = useCachedPromise(fetchFollowedOccurrences, [sncfApiKey, followed, now], {
-    execute: followed.length > 0,
-    keepPreviousData: true,
-    onError: onApiError,
-  });
+    revalidate: reloadOccurrences,
+  } = useCachedPromise(
+    (apiKey: string, followed: FollowedTrain[]) => fetchFollowedOccurrences(apiKey, followed, new Date()),
+    [sncfApiKey, followed],
+    {
+      execute: followed.length > 0,
+      keepPreviousData: true,
+      onError: onApiError,
+    },
+  );
 
   const {
     data: nextDepartures,
     isLoading: nextLoading,
     error: nextError,
-  } = useCachedPromise(fetchNextDepartures, [sncfApiKey, journeys, now], {
+    revalidate: reloadNextDepartures,
+  } = useCachedPromise(fetchNextDepartures, [sncfApiKey, journeys], {
     execute: journeys.length > 0,
     keepPreviousData: true,
     onError: onApiError,
@@ -95,6 +105,8 @@ export default function ListJourneys() {
   const refresh = () => {
     setNow(new Date());
     reloadStorage();
+    if (followed.length > 0) reloadOccurrences();
+    if (journeys.length > 0) reloadNextDepartures();
   };
 
   // Drop occurrences of trains unfollowed since the last fetch
@@ -146,7 +158,12 @@ export default function ListJourneys() {
               now={now}
               actions={
                 <ActionPanel>
-                  <Action.Push title="View Trains" icon={Icon.List} target={<Detail journey={occurrence.followed} />} />
+                  <Action.Push
+                    title="View Trains"
+                    icon={Icon.List}
+                    target={<Detail journey={occurrence.followed} />}
+                    onPop={reloadStorage}
+                  />
                   <Action
                     title="Unfollow This Train"
                     icon={Icon.StarDisabled}
@@ -183,7 +200,12 @@ export default function ListJourneys() {
               accessories={accessories}
               actions={
                 <ActionPanel>
-                  <Action.Push title="View Trains" icon={Icon.List} target={<Detail journey={journey} />} />
+                  <Action.Push
+                    title="View Trains"
+                    icon={Icon.List}
+                    target={<Detail journey={journey} />}
+                    onPop={reloadStorage}
+                  />
                   <Action
                     title="Add Return Journey"
                     icon={Icon.Switch}

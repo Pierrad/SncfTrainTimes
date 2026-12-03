@@ -1,9 +1,12 @@
 import type { SimplifiedJourney } from "sncf-api-wrapper";
-import type { Journey } from "../types";
+import type { FollowedTrain, Journey } from "../types";
 
 export type Section = SimplifiedJourney["sections"][number];
 export type Train = { journey: SimplifiedJourney; cancelled: boolean };
 export type TrainStatus = { kind: "cancelled" | "delayed" | "onTime" | "scheduled"; delayMinutes: number };
+export type FollowedOccurrence = { followed: FollowedTrain; day: Date; train?: Train }; // train undefined = not running that day
+
+const HOUR = 3600_000;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -93,27 +96,54 @@ export function dateAt(clock: string, day: Date): Date {
   return date;
 }
 
+// A chosen hour already over means tomorrow; the current hour means from now
 export function requestDate(choice: string, now: Date): Date {
   if (choice === "now") return now;
   const today = dateAt(choice, now);
-  return today < now ? dateAt(choice, addDays(now, 1)) : today;
+  if (today.getTime() + HOUR <= now.getTime()) return dateAt(choice, addDays(now, 1));
+  return today < now ? now : today;
 }
 
 export function sameJourney(a: Journey, b: Journey): boolean {
   return a.departure.code === b.departure.code && a.arrival.code === b.arrival.code;
 }
 
-const trainKey = (journey: SimplifiedJourney) => `${firstSection(journey)?.train?.number}@${departureClock(journey)}`;
+// Dated, so tomorrow's run of the same train never stands in for today's
+const trainKey = (journey: SimplifiedJourney) =>
+  `${firstSection(journey)?.train?.number}@${baseDeparture(journey).getTime()}`;
 
-// A train in the base schedule but missing from the realtime answer was cancelled
+const noService = (journey: SimplifiedJourney) =>
+  journey.sections.some((s) => (s.disruptions ?? []).some((d) => d.severity?.effect === "NO_SERVICE"));
+
+// A train missing from the realtime answer is cancelled only when SNCF says so (NO_SERVICE) or nothing runs at all:
+// being missing alone can also mean delayed past the end of the realtime answer
 export function mergeCancelled(realtime: SimplifiedJourney[], base: SimplifiedJourney[]): Train[] {
   const realtimeKeys = new Set(realtime.map(trainKey));
-  const latest = Math.max(...realtime.map((j) => baseDeparture(j).getTime()));
-  const cancelled = base.filter(
-    (j) => !realtimeKeys.has(trainKey(j)) && (realtime.length === 0 || baseDeparture(j).getTime() <= latest),
-  );
+  const cancelled = base.filter((j) => !realtimeKeys.has(trainKey(j)) && (realtime.length === 0 || noService(j)));
   return [
     ...realtime.map((journey) => ({ journey, cancelled: false })),
     ...cancelled.map((journey) => ({ journey, cancelled: true })),
   ].sort((a, b) => baseDeparture(a.journey).getTime() - baseDeparture(b.journey).getTime());
+}
+
+export function occurrenceDeparture(o: FollowedOccurrence): Date {
+  return o.train ? realDeparture(o.train.journey) : dateAt(o.followed.departureTime, o.day);
+}
+
+// `search` returns the trains of the followed journey from a given time
+export async function nextOccurrence(
+  followed: FollowedTrain,
+  now: Date,
+  search: (from: Date) => Promise<Train[]>,
+): Promise<FollowedOccurrence> {
+  const today = dateAt("00:00", now);
+  for (const day of [today, addDays(today, 1)]) {
+    const at = dateAt(followed.departureTime, day);
+    // ponytail: a followed train more than 2h past its time today is looked up tomorrow
+    if (day === today && at.getTime() < now.getTime() - 2 * HOUR) continue;
+    const train = (await search(at)).find((t) => baseDeparture(t.journey).getTime() === at.getTime());
+    if (train && (train.cancelled || realDeparture(train.journey) >= now)) return { followed, day, train };
+    if (!train && at >= now) return { followed, day };
+  }
+  return { followed, day: addDays(today, 1) };
 }

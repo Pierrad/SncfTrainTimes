@@ -12,7 +12,7 @@ import {
   showToast,
 } from "@raycast/api";
 import { useCachedPromise, usePromise } from "@raycast/utils";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ApiErrorView, onApiError } from "./components/api-error";
 import { fetchTrains } from "./lib/api";
 import { routeMarkdown } from "./lib/route";
@@ -42,20 +42,23 @@ export const STATUS_COLOR: Record<TrainStatus["kind"], Color> = {
 export default function Detail({ journey }: { journey: Journey }) {
   const { sncfApiKey } = getPreferenceValues<Preferences>();
   const [choice, setChoice] = useState("now");
-  // Kept in state: a new Date on every render would refetch forever
+  // Display clock only: the search start is computed inside the fetcher, so the cache key stays stable between launches
   const [now, setNow] = useState(() => new Date());
   const [isShowingDetail, setIsShowingDetail] = useState(true);
-  const from = useMemo(() => requestDate(choice, now), [choice, now]);
 
   const {
     data: trains = [],
     isLoading,
     error,
     revalidate,
-  } = useCachedPromise(fetchTrains, [sncfApiKey, journey, from], {
-    keepPreviousData: true,
-    onError: onApiError,
-  });
+  } = useCachedPromise(
+    (apiKey: string, journey: Journey, choice: string) => fetchTrains(apiKey, journey, requestDate(choice, new Date())),
+    [sncfApiKey, journey, choice],
+    {
+      keepPreviousData: true,
+      onError: onApiError,
+    },
+  );
   const { data: followed = [], revalidate: reloadFollowed } = usePromise(getFollowedTrains);
 
   const errorView = error ? ApiErrorView({ error }) : null;
@@ -144,8 +147,10 @@ export default function Detail({ journey }: { journey: Journey }) {
                   title="Refresh"
                   icon={Icon.ArrowClockwise}
                   shortcut={Keyboard.Shortcut.Common.Refresh}
-                  // A new "now" moves the search start and refetches; a fixed hour keeps it, so revalidate
-                  onAction={() => (choice === "now" ? setNow(new Date()) : revalidate())}
+                  onAction={() => {
+                    setNow(new Date());
+                    revalidate();
+                  }}
                 />
                 <Action title="Open Extension Preferences" icon={Icon.Gear} onAction={openExtensionPreferences} />
               </ActionPanel>

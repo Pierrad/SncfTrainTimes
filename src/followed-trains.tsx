@@ -9,10 +9,17 @@ import {
 } from "@raycast/api";
 import { useCachedPromise } from "@raycast/utils";
 import { STATUS_COLOR } from "./detail";
-import { FollowedOccurrence, fetchFollowedOccurrences, occurrenceDeparture } from "./lib/api";
+import { fetchFollowedOccurrences } from "./lib/api";
 import { isInvalidKey } from "./lib/errors";
 import { getFollowedTrains } from "./lib/storage";
-import { firstSection, formatRelative, statusLabel, trainStatus } from "./lib/trains";
+import {
+  FollowedOccurrence,
+  firstSection,
+  formatRelative,
+  occurrenceDeparture,
+  statusLabel,
+  trainStatus,
+} from "./lib/trains";
 import { Preferences } from "./types";
 
 async function loadOccurrences(apiKey: string): Promise<FollowedOccurrence[]> {
