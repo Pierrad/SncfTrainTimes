@@ -1,4 +1,4 @@
-import { LocalStorage } from "@raycast/api";
+import { LaunchType, LocalStorage, launchCommand } from "@raycast/api";
 import { FollowedTrain, Journey, STORAGE_FOLLOWED_KEY, STORAGE_JOURNEYS_KEY } from "../types";
 import { sameJourney } from "./trains";
 
@@ -9,6 +9,10 @@ async function read<T>(key: string): Promise<T[]> {
 
 async function write<T>(key: string, items: T[]): Promise<void> {
   await LocalStorage.setItem(key, JSON.stringify(items));
+  if (key === STORAGE_FOLLOWED_KEY) {
+    // Update the menu bar now rather than at its next 5-minute run; fails when the user turned it off
+    launchCommand({ name: "followed-trains", type: LaunchType.Background }).catch(() => undefined);
+  }
 }
 
 const sameTrain = (a: FollowedTrain, b: FollowedTrain) => sameJourney(a, b) && a.departureTime === b.departureTime;

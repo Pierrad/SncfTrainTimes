@@ -21,6 +21,13 @@
       "title": "Add Train Journey",
       "description": "Add a train journey to the list",
       "mode": "view"
+    },
+    {
+      "name": "followed-trains",
+      "title": "Followed Trains",
+      "description": "Show your next followed train in the menu bar",
+      "mode": "menu-bar",
+      "interval": "5m"
     }
   ],
   "preferences": [
