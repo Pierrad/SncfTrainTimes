@@ -7,6 +7,7 @@ import {
   departureClock,
   formatDuration,
   formatRelative,
+  followedOccurrences,
   formatTime,
   mergeCancelled,
   nextOccurrence,
@@ -388,4 +389,26 @@ test("nextOccurrence: more than 2h past its time, today is not looked up", async
   const o = await nextOccurrence(followed, at("23:50"), search);
   assert.deepEqual(asked, [at("17:12", "2026-12-04").toString()]);
   assert.equal(o.day.getDate(), 4);
+});
+
+test("followedOccurrences: a failing journey keeps the other followed trains", async () => {
+  const other = { ...followed, departureTime: "17:42" };
+  const { search } = searchOver([train({ clock: "17:42" })]);
+  const occurrences = await followedOccurrences([followed, other], at("10:00"), (f, from) =>
+    f === followed ? Promise.reject(new Error("network down")) : search(from),
+  );
+  assert.equal(occurrences.length, 2);
+  const failed = occurrences.find((o) => o.followed === followed)!;
+  assert.equal((failed.error as Error).message, "network down");
+  assert.equal(
+    occurrences.find((o) => o.followed === other)!.train!.journey.sections[0].baseDepartureTime.getHours(),
+    17,
+  );
+});
+
+test("followedOccurrences: an invalid key fails every followed train", async () => {
+  await assert.rejects(
+    followedOccurrences([followed], at("10:00"), () => Promise.reject({ status: 401 })),
+    (e: { status: number }) => e.status === 401,
+  );
 });
