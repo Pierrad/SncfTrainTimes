@@ -231,8 +231,8 @@ export default function ListJourneys() {
           title="No journeys, you can use the 'Add' command to add journey"
           actions={
             <ActionPanel>
-              <Action.Push title="Go to Add" target={<Add />} />
-              <Action title="Open Extension Preferences" onAction={openExtensionPreferences} />
+              <Action.Push title="Add Journey" icon={Icon.Plus} target={<Add />} />
+              <Action title="Open Extension Preferences" icon={Icon.Gear} onAction={openExtensionPreferences} />
             </ActionPanel>
           }
         />
