@@ -13,7 +13,7 @@ export function firstSection(journey: SimplifiedJourney): Section | undefined {
   return journey.sections[0];
 }
 
-function baseDeparture(journey: SimplifiedJourney): Date {
+export function baseDeparture(journey: SimplifiedJourney): Date {
   const first = firstSection(journey);
   return first?.baseDepartureTime ?? first?.departureTime ?? journey.departureTime;
 }
