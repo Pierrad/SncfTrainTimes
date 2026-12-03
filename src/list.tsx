@@ -2,6 +2,7 @@ import {
   Action,
   ActionPanel,
   Icon,
+  Keyboard,
   List,
   LocalStorage,
   Toast,
@@ -31,7 +32,7 @@ export default function ListJourneys() {
       try {
         const parsedJourneys: Journey[] = JSON.parse(storedJourneys);
         setJourneys(parsedJourneys);
-      } catch (e) {
+      } catch {
         showToast({
           title: "Error while displaying journeys",
           style: Toast.Style.Failure,
@@ -52,7 +53,7 @@ export default function ListJourneys() {
       parsedJourneys.splice(index, 1);
       await LocalStorage.setItem(STORAGE_JOURNEYS_KEY, JSON.stringify(parsedJourneys));
       setJourneys(parsedJourneys);
-    } catch (e) {
+    } catch {
       showToast({
         title: "Error while deleting the journey",
         style: Toast.Style.Failure,
@@ -72,7 +73,7 @@ export default function ListJourneys() {
                 <Action.Push title="View Hours" target={<Detail journey={journey} />} icon={Icon.List} />
                 <Action
                   title="Delete"
-                  shortcut={{ modifiers: ["cmd"], key: "delete" }}
+                  shortcut={Keyboard.Shortcut.Common.Remove}
                   onAction={async () => deleteJourney(i)}
                   icon={Icon.Trash}
                 />

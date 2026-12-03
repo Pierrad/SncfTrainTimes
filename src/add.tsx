@@ -59,14 +59,14 @@ export default function Add() {
             response.map((place) => ({
               name: place.name,
               code: place.stop_area?.id || "",
-            }))
+            })),
           );
         } else {
           setArrivals(
             response.map((place) => ({
               name: place.name,
               code: place.stop_area?.id || "",
-            }))
+            })),
           );
         }
       })
@@ -130,7 +130,7 @@ export default function Add() {
         title: "Added to journeys",
         style: Toast.Style.Success,
       });
-    } catch (e) {
+    } catch {
       showToast({
         title: "Error while adding the journey",
         style: Toast.Style.Failure,
